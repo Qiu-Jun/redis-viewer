@@ -1,0 +1,397 @@
+/* ===== 全局基础 ===== */
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  font-family:
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB',
+    'Microsoft YaHei', sans-serif;
+  overflow: hidden;
+}
+
+.spacer {
+  flex: 1;
+}
+
+.meta {
+  font-size: 12px;
+  opacity: 0.55;
+  white-space: nowrap;
+}
+
+.center-empty {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* ===== 主视图布局（单窗口内部切换，不额外开 BrowserWindow） ===== */
+.main-view {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  overflow: hidden;
+}
+
+.app-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 48px;
+  padding: 0 12px;
+  border-bottom: 1px solid rgba(128, 128, 128, 0.2);
+  flex-shrink: 0;
+  /* 无边框窗口：顶栏即标题栏，可拖动移动窗口（双击最大化由系统处理） */
+  -webkit-app-region: drag;
+  user-select: none;
+}
+
+/* 交互控件区域取消拖拽，保证可点击 */
+.app-header .conn-bar,
+.app-header .header-right {
+  -webkit-app-region: no-drag;
+}
+
+/* macOS 红绿灯按钮占位 */
+.app-header.mac .brand {
+  padding-left: 68px;
+}
+
+/* 自绘窗口控制按钮 */
+.win-controls {
+  display: flex;
+  gap: 2px;
+  margin-left: 6px;
+}
+
+.win-btn {
+  width: 32px;
+  height: 26px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+}
+
+.win-btn:hover {
+  background: rgba(128, 128, 128, 0.28);
+}
+
+.win-btn.win-close:hover {
+  background: #e81123;
+  color: #fff;
+}
+
+/* ===== 关于弹窗 ===== */
+.about-body {
+  text-align: center;
+  padding: 4px 0;
+}
+
+.about-logo {
+  width: 72px;
+  height: 72px;
+  border-radius: 16px;
+}
+
+.about-name {
+  font-size: 20px;
+  font-weight: 700;
+  margin-top: 12px;
+}
+
+.about-desc {
+  opacity: 0.6;
+  font-size: 13px;
+  margin-top: 4px;
+}
+
+.about-footer {
+  text-align: center;
+  opacity: 0.55;
+  font-size: 12px;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.brand .logo {
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  display: block;
+}
+
+.conn-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+}
+
+.header-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.body-row {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.sider {
+  width: 320px;
+  flex-shrink: 0;
+  min-height: 0;
+  border-right: 1px solid rgba(128, 128, 128, 0.2);
+  display: flex;
+  flex-direction: column;
+}
+
+.content {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ===== Key 树 ===== */
+.key-tree {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.key-tree-toolbar {
+  display: flex;
+  gap: 6px;
+  padding: 8px;
+  flex-shrink: 0;
+}
+
+.key-tree-toolbar .n-input {
+  flex: 1;
+}
+
+.key-tree-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 4px 12px;
+}
+
+/* ===== 值编辑器 ===== */
+.value-editor {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  gap: 8px;
+}
+
+.editor-header {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.key-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.key-name {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ttl-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.editor-body {
+  flex: 1;
+  min-height: 0;
+}
+
+.string-pane {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  gap: 8px;
+}
+
+.pane-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.truncated-alert {
+  margin: 0;
+  flex-shrink: 0;
+}
+
+/* CodeMirror 宿主：实例复用，切换 Key 只更新内容（内存优化 十-2） */
+.cm-host {
+  flex: 1;
+  min-height: 0;
+  border: 1px solid rgba(128, 128, 128, 0.25);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.cm-host .cm-editor {
+  height: 100%;
+}
+
+.cm-host .cm-scroller {
+  overflow: auto;
+}
+
+.table-pane {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  gap: 8px;
+}
+
+/* NDataTable 虚拟滚动依赖显式行高与容器高度（技术方案 十一-1） */
+.fill-table {
+  flex: 1;
+  min-height: 0;
+}
+
+.row-actions {
+  display: inline-flex;
+  gap: 2px;
+}
+
+/* ===== 命令控制台 ===== */
+.command-console {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  gap: 8px;
+  padding: 8px 12px;
+}
+
+.console-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.console-output {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid rgba(128, 128, 128, 0.25);
+  border-radius: 4px;
+  padding: 8px;
+}
+
+.console-entry {
+  margin-bottom: 8px;
+}
+
+.entry-cmd {
+  font-family: Consolas, 'Courier New', monospace;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.entry-cmd .prompt {
+  color: #18a058;
+  margin-right: 6px;
+}
+
+.entry-cmd .duration {
+  font-weight: 400;
+  opacity: 0.5;
+  margin-left: 8px;
+  font-size: 11px;
+}
+
+.entry-output {
+  margin: 2px 0 0;
+  white-space: pre-wrap;
+  word-break: break-all;
+  font-family: Consolas, 'Courier New', monospace;
+  font-size: 12px;
+}
+
+.entry-output.error {
+  color: #d03050;
+}
+
+.console-input {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid rgba(128, 128, 128, 0.35);
+  border-radius: 4px;
+  padding: 2px 8px;
+  flex-shrink: 0;
+}
+
+.console-input .prompt {
+  color: #18a058;
+  font-family: Consolas, 'Courier New', monospace;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.console-cm {
+  flex: 1;
+  min-width: 0;
+}
+
+.console-cm .cm-editor {
+  background: transparent;
+}
+
+.console-cm .cm-scroller {
+  font-family: Consolas, 'Courier New', monospace;
+}
+
+.console-cm .cm-content {
+  padding: 4px 0;
+}

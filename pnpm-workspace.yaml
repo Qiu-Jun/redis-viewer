@@ -1,0 +1,7 @@
+# pnpm v11 依赖构建脚本白名单（electron 需要运行 postinstall 下载二进制）
+allowBuilds:
+  electron: true
+  esbuild: true
+# electron-builder 无法完整收集 pnpm 符号链接布局下的传递依赖（漏包导致安装后启动报错）
+# 改用 npm 式扁平布局，打包时依赖才能完整进入 app.asar
+nodeLinker: hoisted

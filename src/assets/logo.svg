@@ -1,0 +1,27 @@
+<svg width="1024" height="1024" viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f05445" />
+      <stop offset="1" stop-color="#b31408" />
+    </linearGradient>
+  </defs>
+
+  <!-- 圆角方形底 -->
+  <rect x="0" y="0" width="1024" height="1024" rx="224" fill="url(#bg)" />
+
+  <!-- 数据库圆柱（矩形侧面 + 底面椭圆 + 顶面椭圆） -->
+  <g>
+    <rect x="180" y="250" width="500" height="360" fill="#ffffff" />
+    <ellipse cx="430" cy="610" rx="250" ry="90" fill="#ffffff" />
+    <ellipse cx="430" cy="250" rx="250" ry="90" fill="#ffffff" />
+    <!-- 层间分隔弧线 -->
+    <path d="M180 380 A250 90 0 0 0 680 380" fill="none" stroke="#c9271a" stroke-opacity="0.35" stroke-width="14" />
+    <path d="M180 510 A250 90 0 0 0 680 510" fill="none" stroke="#c9271a" stroke-opacity="0.35" stroke-width="14" />
+  </g>
+
+  <!-- 放大镜（Viewer） -->
+  <g>
+    <circle cx="700" cy="700" r="160" fill="#ffffff" fill-opacity="0.18" stroke="#ffffff" stroke-width="54" />
+    <line x1="816" y1="816" x2="932" y2="932" stroke="#ffffff" stroke-width="66" stroke-linecap="round" />
+  </g>
+</svg>
