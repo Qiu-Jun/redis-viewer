@@ -7,11 +7,15 @@ const STORAGE_KEY = 'redisviewer:theme'
 const theme = ref<ThemeMode>(localStorage.getItem(STORAGE_KEY) === 'dark' ? 'dark' : 'light')
 
 export function useTheme() {
-  function toggle(): void {
-    theme.value = theme.value === 'dark' ? 'light' : 'dark'
-    localStorage.setItem(STORAGE_KEY, theme.value)
+  function set(mode: ThemeMode): void {
+    theme.value = mode
+    localStorage.setItem(STORAGE_KEY, mode)
     // 同步一份到主进程 electron-store（启动时无本地记录则以主进程为准）
-    window.api?.setTheme(theme.value).catch(() => {})
+    window.api?.setTheme(mode).catch(() => {})
+  }
+
+  function toggle(): void {
+    set(theme.value === 'dark' ? 'light' : 'dark')
   }
 
   /** 启动时与主进程持久化的偏好对齐（本地已有记录则跳过，保证无闪切） */
@@ -28,5 +32,5 @@ export function useTheme() {
     }
   }
 
-  return { theme, toggle, initFromMain }
+  return { theme, set, toggle, initFromMain }
 }

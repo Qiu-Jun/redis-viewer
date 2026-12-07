@@ -4,17 +4,6 @@
 
 **技术栈**：Vue3 + TypeScript + Naive UI + Electron-Vite + ioredis + CodeMirror + electron-store
 
-> 本项目只做「连接 + 管理」，不负责 Redis 服务的下载、安装与启动。
-
-## 功能（一期 MVP）
-
-- **连接管理**：新增 / 编辑 / 删除连接（名称、Host、Port、密码、DB、TLS、备注、SSH 隧道），连接测试返回服务端版本，本地持久化（electron-store），重启不丢
-- **Key 浏览器**：左侧按 DB 分组的 Key 树（`:` 前缀分层 + 类型图标），基于 `SCAN` 的模糊搜索（禁止 `KEYS`），右键菜单支持复制名称 / 修改 TTL / 删除 / 刷新
-- **值编辑器**：String（CodeMirror，JSON 高亮 / 格式化 / 压缩，大值截断预览）、Hash / List / Set / ZSet（NDataTable 虚拟滚动 + 分页懒加载 + 增删改），TTL 查看与修改
-- **命令控制台**：原生命令执行 + redis-cli 风格回显，历史记录（↑/↓ 切换），危险命令（FLUSHALL / FLUSHDB 等）二次确认，按服务端版本提示不支持的命令
-- **主题**：深色 / 浅色切换（n-config-provider 统一控制）
-- **无边框标题栏 + 系统托盘**：顶栏可拖动/双击最大化；右上角「关闭」隐藏到系统托盘驻留后台（首次会气泡提示），左键点托盘恢复窗口，右键托盘菜单提供「显示主窗口 / 关于 / 退出」，**只有托盘「退出」才真正结束进程**
-
 ## 快速开始
 
 ```bash
@@ -79,28 +68,46 @@ pnpm add ssh2
 redis-viewer/
 ├── electron/
 │   ├── main/
-│   │   ├── index.ts      # 主进程入口、IPC 注册、内存打点、闲置连接回收
-│   │   ├── redis.ts      # 连接池管理、SCAN、读写、命令执行、版本获取
-│   │   ├── store.ts      # electron-store 连接配置持久化
-│   │   └── ssh.ts        # SSH 隧道（可选依赖 ssh2，未装则友好报错）
+│   │   ├── index.ts           # 主进程入口、IPC 注册、内存打点、闲置连接回收
+│   │   ├── redis.ts           # 连接池管理、SCAN、读写、命令执行、版本获取
+│   │   ├── client.ts          # ioredis 客户端工厂：单机 / 哨兵 / 集群三种模式分派
+│   │   ├── batch.ts           # 批量删除（分批 UNLINK，集群按 slot 分组）与导出
+│   │   ├── pubsub.ts          # Pub/Sub 订阅连接，消息合并后推给渲染进程
+│   │   ├── server-info.ts     # INFO 解析与慢查询
+│   │   ├── connections-io.ts  # 连接配置导入 / 导出
+│   │   ├── bridge.ts          # 主进程 → 渲染进程的推送出口
+│   │   ├── store.ts           # electron-store 持久化（连接配置、主题、窗口状态、快捷键）
+│   │   ├── hotkey.ts          # 全局快捷键注册
+│   │   ├── updater.ts         # 自动更新：检查 / 下载 / 重启安装
+│   │   └── ssh.ts             # SSH 隧道（可选依赖 ssh2，未装则友好报错）
 │   └── preload/
-│       └── index.ts      # contextBridge 白名单 API
+│       └── index.ts           # contextBridge 白名单 API
 ├── shared/
-│   ├── ipc-types.ts      # 跨进程共享类型 + IPC 通道契约
-│   └── commands.ts       # 命令解析 / 危险命令表 / 版本兼容表
+│   ├── ipc-types.ts   # 跨进程共享类型 + IPC 通道契约
+│   ├── commands.ts    # 命令解析 / 危险命令表 / 版本兼容表
+│   ├── connection.ts  # 连接配置的模式判断 / 端点描述 / 导入归一化 / 去除密码
+│   └── slot.ts        # Redis Cluster slot（CRC16）计算
 ├── src/
 │   ├── components/
-│   │   ├── KeyTree.vue          # 左侧 Key 树（SCAN 分页 + 前缀分层）
-│   │   ├── ValueEditor.vue      # 多类型值编辑器
-│   │   ├── CommandConsole.vue   # 命令控制台
-│   │   ├── ConnectionForm.vue   # 连接表单弹窗
-│   │   └── icons.ts             # 内联 SVG 图标
+│   │   ├── KeyTree.vue                # 左侧 Key 树（SCAN 分页 + 前缀分层 + 批量模式）
+│   │   ├── ValueEditor.vue            # 多类型值编辑器
+│   │   ├── CommandConsole.vue         # 命令控制台
+│   │   ├── ConnectionForm.vue         # 连接表单弹窗（单机 / 哨兵 / 集群）
+│   │   ├── PubSubPanel.vue            # Pub/Sub 面板
+│   │   ├── ServerInfoPanel.vue        # Info 监控面板
+│   │   ├── SlowLogPanel.vue           # 慢查询面板
+│   │   ├── Sparkline.vue              # 轻量 SVG 趋势折线图
+│   │   ├── ConnectionExportModal.vue  # 连接配置导出弹窗
+│   │   ├── ConnectionImportModal.vue  # 连接配置导入弹窗
+│   │   ├── SettingsModal.vue          # 偏好设置（主题、全局快捷键）
+│   │   ├── UpdateModal.vue            # 更新弹窗
+│   │   └── icons.ts                   # 内联 SVG 图标
 │   ├── views/MainView.vue       # 主视图（连接管理 + 布局编排）
 │   ├── composables/useTheme.ts  # 主题单例
-│   ├── utils/                   # IPC 解包 / 回显格式化 / glob 转义 / CM6 redis 语法
-│   ├── App.vue / main.ts / index.html / env.d.ts / assets/styles.css
-├── electron.vite.config.ts      # renderer root = src，Naive UI 自动按需导入
-├── electron-builder.config.js   # 三平台打包配置
+│   ├── utils/                   # IPC 解包 / 回显与数值格式化 / glob 转义 / CM6 redis 语法
+│   └── App.vue / main.ts / index.html / env.d.ts / assets/styles.css
+├── electron.vite.config.ts     # renderer root = src，Naive UI 自动按需导入
+├── electron-builder.config.js  # 三平台打包配置
 └── tsconfig.{json,node,web}.json
 ```
 
@@ -118,16 +125,4 @@ redis-viewer/
 - String 预览上限 512 KB（超限只读预览），Hash / Set / ZSet / List 每页 100 条懒加载；
 - CodeMirror 单实例复用，切换 Key 只更新内容，面板关闭即销毁；
 - 主进程每 5 分钟 `process.memoryUsage()` 打点输出到控制台；
-- electron-store 只存连接配置与主题，不存业务数据。
-
-## 与技术方案的少量差异（实现取舍）
-
-1. **`@codemirror/lang-redis` 不存在**（官方无此包）：用 `StreamLanguage` 自实现极简 Redis 命令高亮（`src/utils/redis-lang.ts`），零额外依赖；
-2. **IPC 增加统一返回包装 `IpcResult<T>`**：所有 `ipcMain.handle` 失败时返回 `{ ok:false, error }`，渲染进程用 `unwrap()` 解包，避免裸异常跨进程传播；
-3. **新增 3 个辅助通道**：`prefs:getTheme` / `prefs:setTheme`（主题同步到 electron-store）、`app:writeText`（剪贴板，走主进程保证 file:// 下可用）；
-4. **ssh2 保持可选**：`electron/main/ssh.ts` 通过 `require` 动态探测，未安装时给出安装指引，基础功能不受影响；
-5. **图标**：打包配置中的 icon 字段注释保留，放入 `build/icon.*` 后取消注释即可。
-
-## 后续规划
-
-二期：集群 / 哨兵、批量删除、导出、Pub/Sub 面板；三期：Info 监控、慢查询、导入导出、自动更新。详见技术方案文档第四节。
+- electron-store 只存连接配置、主题、窗口状态与快捷键，不存业务数据。

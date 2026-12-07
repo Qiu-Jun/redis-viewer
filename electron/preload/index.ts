@@ -3,7 +3,7 @@
  * 不向渲染进程透出 ipcRenderer 本体与任何 Node 原生能力。
  */
 import { contextBridge, ipcRenderer } from 'electron'
-import type { RendererApi } from '../../shared/ipc-types'
+import type { BatchProgress, PubSubBatch, PubSubState, RendererApi } from '../../shared/ipc-types'
 
 const api: RendererApi = {
   // 连接配置持久化
@@ -22,12 +22,51 @@ const api: RendererApi = {
   execCommand: (params) => ipcRenderer.invoke('redis:execCommand', params),
   disconnect: (connectionId) => ipcRenderer.invoke('redis:disconnect', connectionId),
 
+  // 批量删除 / 导出
+  deleteKeys: (params) => ipcRenderer.invoke('redis:deleteKeys', params),
+  exportKeys: (params) => ipcRenderer.invoke('redis:exportKeys', params),
+  cancelBatch: (connectionId) => ipcRenderer.invoke('redis:cancelBatch', connectionId),
+  onBatchProgress: (callback) => {
+    const listener = (_e: unknown, progress: BatchProgress) => callback(progress)
+    ipcRenderer.on('redis:batchProgress', listener)
+    return () => ipcRenderer.removeListener('redis:batchProgress', listener)
+  },
+
+  // Pub/Sub
+  pubsubSubscribe: (params) => ipcRenderer.invoke('pubsub:subscribe', params),
+  pubsubUnsubscribe: (params) => ipcRenderer.invoke('pubsub:unsubscribe', params),
+  pubsubPublish: (params) => ipcRenderer.invoke('pubsub:publish', params),
+  onPubSubMessage: (callback) => {
+    const listener = (_e: unknown, batch: PubSubBatch) => callback(batch)
+    ipcRenderer.on('pubsub:message', listener)
+    return () => ipcRenderer.removeListener('pubsub:message', listener)
+  },
+  onPubSubState: (callback) => {
+    const listener = (_e: unknown, state: PubSubState) => callback(state)
+    ipcRenderer.on('pubsub:state', listener)
+    return () => ipcRenderer.removeListener('pubsub:state', listener)
+  },
+
+  // Info 监控 / 慢查询
+  getServerInfo: (connectionId) => ipcRenderer.invoke('redis:getServerInfo', connectionId),
+  getSlowLog: (params) => ipcRenderer.invoke('redis:getSlowLog', params),
+  resetSlowLog: (connectionId) => ipcRenderer.invoke('redis:resetSlowLog', connectionId),
+
+  // 连接配置导入 / 导出
+  exportConnections: (params) => ipcRenderer.invoke('connection:exportFile', params),
+  readConnectionFile: () => ipcRenderer.invoke('connection:readFile'),
+  saveConnections: (configs) => ipcRenderer.invoke('connection:saveBulk', configs),
+
   // 偏好与工具
   getTheme: () => ipcRenderer.invoke('prefs:getTheme'),
   setTheme: (theme) => ipcRenderer.invoke('prefs:setTheme', theme),
   writeClipboard: (text) => ipcRenderer.invoke('app:writeText', text),
   getPlatform: () => ipcRenderer.invoke('app:getPlatform'),
   getAppInfo: () => ipcRenderer.invoke('app:getInfo'),
+  showSaveDialog: (options) => ipcRenderer.invoke('dialog:save', options),
+  showItemInFolder: (path) => ipcRenderer.invoke('app:showItemInFolder', path),
+  getHotkey: () => ipcRenderer.invoke('app:getHotkey'),
+  setHotkey: (accelerator) => ipcRenderer.invoke('app:setHotkey', accelerator),
   onShowAbout: (callback) => {
     const listener = (): void => callback()
     ipcRenderer.on('app:showAbout', listener)

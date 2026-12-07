@@ -7,12 +7,13 @@ import { EditorView } from '@codemirror/view'
 import { Compartment } from '@codemirror/state'
 import { json } from '@codemirror/lang-json'
 import { oneDark } from '@codemirror/theme-one-dark'
-import type { KeyValueEntry, KeyDetail, WriteOp, ZSetEntry } from '../../shared/ipc-types'
+import type { ConnectionMode, KeyValueEntry, KeyDetail, WriteOp, ZSetEntry } from '../../shared/ipc-types'
+import { keySlot } from '../../shared/slot'
 import { unwrap } from '../utils/ipc'
 import { useTheme } from '../composables/useTheme'
 import { IconCopy, IconEdit, IconPlus, IconRefresh, IconTrash } from './icons'
 
-const props = defineProps<{ connectionId: string; db: number; keyName: string }>()
+const props = defineProps<{ connectionId: string; db: number; keyName: string; mode?: ConnectionMode }>()
 
 const emit = defineEmits<{
   (e: 'changed'): void
@@ -22,6 +23,9 @@ const emit = defineEmits<{
 const message = useMessage()
 const dialog = useDialog()
 const { theme } = useTheme()
+
+// 集群模式：展示 Key 所属 slot（首个 {...} hash tag 决定路由）
+const slotText = computed(() => (props.mode === 'cluster' ? `slot ${keySlot(props.keyName)}` : ''))
 
 const detail = ref<KeyDetail | null>(null)
 const loading = ref(false)
@@ -137,7 +141,7 @@ async function load(): Promise<void> {
   }
 }
 
-/** 大集合分页懒加载（技术方案 二期 / 十一-7） */
+/** 大集合分页懒加载 */
 async function loadMore(): Promise<void> {
   const d = detail.value
   if (!d || moreLoading.value) return
@@ -516,6 +520,7 @@ const sizeText = computed(() => {
     <div class="editor-header">
       <div class="key-line">
         <n-tag size="small" :bordered="false" :type="typeTagType">{{ detail?.type ?? '-' }}</n-tag>
+        <n-tag v-if="slotText" size="small" :bordered="false" title="集群：该 Key 所在的 hash slot">{{ slotText }}</n-tag>
         <span class="key-name" :title="keyName">{{ keyName }}</span>
         <n-button size="tiny" quaternary title="复制 Key 名称" @click="copyKey">
           <template #icon><n-icon :component="IconCopy" /></template>

@@ -3,10 +3,26 @@
  * 安全约束：contextIsolation + sandbox + nodeIntegration:false，
  * 渲染进程不持有任何 Redis 连接与 Node 原生能力。
  */
-import { app, BrowserWindow, clipboard, ipcMain, Menu, nativeImage, Tray } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, screen, shell, Tray } from 'electron'
+import type { IpcMainInvokeEvent, Rectangle } from 'electron'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import type { ConnectionConfig, ThemeMode } from '../../shared/ipc-types'
+import type {
+  ConnectionConfig,
+  DeleteKeysParams,
+  ExportConnectionsParams,
+  ExportKeysParams,
+  PubSubSubscribeParams,
+  PubSubUnsubscribeParams,
+  SaveFileOptions,
+  SlowLogParams,
+  ThemeMode
+} from '../../shared/ipc-types'
+import { cancelBatch, deleteKeys, exportKeys } from './batch'
+import { sendToRenderer, setRendererSender } from './bridge'
+import { exportConnections, readConnectionFile } from './connections-io'
+import { getHotkey, initHotkey, setHotkey, unregisterHotkey } from './hotkey'
+import { pubsubSubscribe, pubsubUnsubscribe } from './pubsub'
 import {
   deleteKey,
   destroyAllConnections,
@@ -14,12 +30,14 @@ import {
   execCommand,
   getDbList,
   getKeyDetail,
+  publishMessage,
   reapIdleConnections,
   scanKeys,
   setKeyValue,
   setTtl,
   testConnection
 } from './redis'
+import { getServerInfo, getSlowLog, resetSlowLog } from './server-info'
 import * as store from './store'
 import { checkForUpdates, downloadUpdate, installUpdate } from './updater'
 
@@ -51,14 +69,69 @@ function findIconFile(): string | null {
   return candidates.find((p) => existsSync(p)) ?? null
 }
 
+/**
+ * 上次关闭时的窗口位置 / 大小。
+ * 显示器被拔掉或分辨率变化后，保存的位置可能已不在任何屏幕内，校验不过就回到默认值。
+ */
+function restoreBounds(): Partial<Rectangle> {
+  const saved = store.getWindowState()
+  if (!saved) return {}
+  const rect: Rectangle = { x: saved.x, y: saved.y, width: saved.width, height: saved.height }
+  if (!Object.values(rect).every((n) => Number.isFinite(n)) || rect.width < 200 || rect.height < 200) {
+    return {}
+  }
+  try {
+    const area = screen.getDisplayMatching(rect).workArea
+    const visibleW = Math.min(rect.x + rect.width, area.x + area.width) - Math.max(rect.x, area.x)
+    const visibleH = Math.min(rect.y + rect.height, area.y + area.height) - Math.max(rect.y, area.y)
+    return visibleW < 200 || visibleH < 200 ? {} : rect
+  } catch {
+    return {}
+  }
+}
+
+/** 保存窗口状态：记录的是非最大化 / 非最小化时的边界，最大化单独记开关 */
+function saveWindowState(win: BrowserWindow): void {
+  if (win.isDestroyed()) return
+  const b = win.getNormalBounds()
+  if (b.width < 200 || b.height < 200) return
+  store.setWindowState({ x: b.x, y: b.y, width: b.width, height: b.height, maximized: win.isMaximized() })
+}
+
+/**
+ * 带 x/y 创建窗口时，Electron 在 Windows 上会把位置连设两次（上游为 electron/electron#10862 留下的 workaround）。
+ * 显示缩放不是 100% 时，每设一次尺寸都会被向上取整一点，窗口就每重启一次变大几像素，重启几次才停下来。
+ * 所以窗口建好后再按保存值设一次边界，去掉创建过程中多出来的那部分。
+ */
+function reapplyRestoredBounds(win: BrowserWindow, saved: Partial<Rectangle>): void {
+  if (saved.x === undefined || saved.y === undefined || saved.width === undefined || saved.height === undefined) return
+  const b = win.getBounds()
+  if (b.x !== saved.x || b.y !== saved.y || b.width !== saved.width || b.height !== saved.height) {
+    win.setBounds({ x: saved.x, y: saved.y, width: saved.width, height: saved.height })
+  }
+}
+
+let stateTimer: NodeJS.Timeout | null = null
+
+/** 拖动 / 缩放过程中事件很密，停下来 500ms 再落盘 */
+function saveWindowStateLater(win: BrowserWindow): void {
+  if (stateTimer) clearTimeout(stateTimer)
+  stateTimer = setTimeout(() => {
+    stateTimer = null
+    saveWindowState(win)
+  }, 500)
+}
+
 function createWindow(): BrowserWindow {
   // 开发态窗口/任务栏图标（打包后使用 exe 内嵌图标）
   const iconPath = findIconFile()
+  const restored = restoreBounds()
   const win = new BrowserWindow({
     width: 1280,
     height: 800,
     minWidth: 1080,
     minHeight: 640,
+    ...restored,
     show: false,
     autoHideMenuBar: true,
     title: 'RedisViewer',
@@ -74,11 +147,20 @@ function createWindow(): BrowserWindow {
     }
   })
   mainWindow = win
+  reapplyRestoredBounds(win, restored)
+  if (store.getWindowState()?.maximized) win.maximize()
+
+  // 主进程主动推送（Pub/Sub 消息、批量进度）统一从这里发往渲染进程
+  setRendererSender((channel, payload) => {
+    if (win.isDestroyed() || win.webContents.isDestroyed()) return
+    win.webContents.send(channel, payload)
+  })
 
   win.on('ready-to-show', () => win.show())
 
   // 关闭（右上角按钮 / Alt+F4 / 任务栏关闭）统一隐藏到托盘，程序驻留后台
   win.on('close', (e) => {
+    saveWindowState(win)
     if (!isQuitting) {
       e.preventDefault()
       win.hide()
@@ -96,6 +178,8 @@ function createWindow(): BrowserWindow {
   }
   win.on('maximize', sendState)
   win.on('unmaximize', sendState)
+  win.on('resize', () => saveWindowStateLater(win))
+  win.on('move', () => saveWindowStateLater(win))
 
   if (process.env.ELECTRON_RENDERER_URL) {
     void win.loadURL(process.env.ELECTRON_RENDERER_URL)
@@ -120,6 +204,18 @@ function showWindowAndSend(channel: string): void {
   }
   if (win.webContents.isLoading()) win.webContents.once('did-finish-load', send)
   else send()
+}
+
+/** 全局快捷键：窗口在前台时收起，否则唤到前台 */
+function toggleMainWindow(): void {
+  const win = getOrCreateWindow()
+  if (win.isVisible() && !win.isMinimized() && win.isFocused()) {
+    win.hide()
+    showTrayBalloonOnce()
+  } else {
+    win.show()
+    win.focus()
+  }
 }
 
 /** 系统托盘：右键菜单提供「关于 / 退出」，退出是唯一的真正退出入口 */
@@ -189,7 +285,7 @@ function showTrayBalloonOnce(): void {
 /** 统一 IPC 包装：成功返回 { ok, data }，失败返回 { ok:false, error }，渲染进程不会收到裸异常 */
 function handle<T>(
   channel: string,
-  fn: (payload: any, event: Electron.IpcMainInvokeEvent) => T | Promise<T>
+  fn: (payload: any, event: IpcMainInvokeEvent) => T | Promise<T>
 ): void {
   ipcMain.handle(channel, async (event, payload) => {
     try {
@@ -218,6 +314,21 @@ function registerIpc(): void {
     return null
   })
 
+  // ---- 连接配置导入 / 导出 ----
+  handle('connection:exportFile', (p: ExportConnectionsParams, event) =>
+    exportConnections(p, BrowserWindow.fromWebContents(event.sender) ?? undefined)
+  )
+  handle('connection:readFile', (_p, event) =>
+    readConnectionFile(BrowserWindow.fromWebContents(event.sender) ?? undefined)
+  )
+  handle('connection:saveBulk', (configs: ConnectionConfig[]) => {
+    for (const config of configs) {
+      store.saveConnection(config)
+      destroyConnection(config.id)
+    }
+    return null
+  })
+
   // ---- Redis 操作 ----
   handle('redis:testConnection', (config: ConnectionConfig) => testConnection(config))
   handle('redis:getDbList', (connectionId: string) => getDbList(connectionId))
@@ -231,6 +342,24 @@ function registerIpc(): void {
     destroyConnection(connectionId)
     return null
   })
+
+  // ---- 批量删除 / 导出 ----
+  handle('redis:deleteKeys', (p: DeleteKeysParams) => deleteKeys(p, (progress) => sendToRenderer('redis:batchProgress', progress)))
+  handle('redis:exportKeys', (p: ExportKeysParams) => exportKeys(p, (progress) => sendToRenderer('redis:batchProgress', progress)))
+  handle('redis:cancelBatch', (connectionId: string) => {
+    cancelBatch(connectionId)
+    return null
+  })
+
+  // ---- Pub/Sub ----
+  handle('pubsub:subscribe', (p: PubSubSubscribeParams) => pubsubSubscribe(p))
+  handle('pubsub:unsubscribe', (p: PubSubUnsubscribeParams) => pubsubUnsubscribe(p))
+  handle('pubsub:publish', (p: Parameters<typeof publishMessage>[0]) => publishMessage(p))
+
+  // ---- Info 监控 / 慢查询 ----
+  handle('redis:getServerInfo', (connectionId: string) => getServerInfo(connectionId))
+  handle('redis:getSlowLog', (p: SlowLogParams) => getSlowLog(p))
+  handle('redis:resetSlowLog', (connectionId: string) => resetSlowLog(connectionId))
 
   // ---- 偏好 & 工具 ----
   handle('prefs:getTheme', () => store.getTheme())
@@ -249,6 +378,20 @@ function registerIpc(): void {
     chrome: process.versions.chrome,
     node: process.versions.node
   }))
+  handle('dialog:save', async (options: SaveFileOptions, event) => {
+    const parent = BrowserWindow.fromWebContents(event.sender) ?? undefined
+    const result = parent ? await dialog.showSaveDialog(parent, options) : await dialog.showSaveDialog(options)
+    return { cancelled: result.canceled, filePath: result.filePath }
+  })
+  handle('app:showItemInFolder', (path: string) => {
+    shell.showItemInFolder(path)
+    return null
+  })
+  handle('app:getHotkey', () => getHotkey())
+  handle('app:setHotkey', (accelerator: string) => {
+    setHotkey(accelerator)
+    return null
+  })
 
   // ---- 自定义标题栏窗口控制 ----
   handle('window:minimize', (_p, event) => {
@@ -308,6 +451,7 @@ function startBackgroundJobs(): void {
 function stopBackgroundJobs(): void {
   if (memoryTimer) clearInterval(memoryTimer)
   if (idleTimer) clearInterval(idleTimer)
+  if (stateTimer) clearTimeout(stateTimer)
 }
 
 // 单实例锁：防止多开导致出现多个托盘图标；重复启动时唤起已有窗口后自行退出
@@ -325,6 +469,7 @@ if (!app.requestSingleInstanceLock()) {
     registerIpc()
     createWindow()
     createTray()
+    initHotkey(toggleMainWindow)
     startBackgroundJobs()
   })
 
@@ -341,10 +486,15 @@ if (!app.requestSingleInstanceLock()) {
 
   app.on('before-quit', () => {
     isQuitting = true
+    if (mainWindow && !mainWindow.isDestroyed()) saveWindowState(mainWindow)
     stopBackgroundJobs()
     tray?.destroy()
     tray = null
     // 退出时主动释放全部连接，避免泄漏（技术方案 十一-3）
     destroyAllConnections()
+  })
+
+  app.on('will-quit', () => {
+    unregisterHotkey()
   })
 }

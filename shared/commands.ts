@@ -2,7 +2,7 @@
  * Redis 命令解析与版本兼容工具（主进程 / 渲染进程共用）。
  */
 
-/** 破坏性命令：执行前需要用户二次确认（技术方案 十一-10） */
+/** 破坏性命令：执行前需要用户二次确认 */
 export const DANGEROUS_COMMANDS: ReadonlySet<string> = new Set([
   'FLUSHALL',
   'FLUSHDB',
@@ -37,6 +37,25 @@ export function versionLt(a: string, b: string): boolean {
     if (x !== y) return x < y
   }
   return false
+}
+
+/**
+ * 把命令参数拼成单行可读文本（慢查询展示 / 复制用）。
+ * 含空白或引号的参数加双引号并转义，保证能原样贴回命令控制台执行。
+ */
+export function formatCommandArgs(args: string[]): string {
+  return args
+    .map((arg) => {
+      if (/^[^\s"'\\]+$/.test(arg)) return arg
+      const escaped = arg
+        .replace(/\\/g, '\\\\')
+        .replace(/"/g, '\\"')
+        .replace(/\n/g, '\\n')
+        .replace(/\r/g, '\\r')
+        .replace(/\t/g, '\\t')
+      return `"${escaped}"`
+    })
+    .join(' ')
 }
 
 /**

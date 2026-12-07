@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useDialog, useMessage } from 'naive-ui'
 import { basicSetup } from 'codemirror'
 import { EditorView, keymap } from '@codemirror/view'
 import { Compartment } from '@codemirror/state'
 import { oneDark } from '@codemirror/theme-one-dark'
+import type { ConnectionMode } from '../../shared/ipc-types'
 import { DANGEROUS_COMMANDS } from '../../shared/commands'
 import { unwrap } from '../utils/ipc'
 import { formatRedisReply } from '../utils/reply'
@@ -20,7 +21,7 @@ interface ConsoleEntry {
   pending: boolean
 }
 
-const props = defineProps<{ connectionId: string; db: number }>()
+const props = defineProps<{ connectionId: string; db: number; mode?: ConnectionMode }>()
 
 const emit = defineEmits<{
   (e: 'update-db', db: number): void
@@ -29,6 +30,15 @@ const emit = defineEmits<{
 const message = useMessage()
 const dialog = useDialog()
 const { theme } = useTheme()
+
+// 集群只有 db0：命令按 Key 的 slot 自动路由，不跟随界面上的库选择
+const isCluster = computed(() => props.mode === 'cluster')
+const scopeLabel = computed(() => (isCluster.value ? 'db0' : `db${props.db}`))
+const hintText = computed(() =>
+  isCluster.value
+    ? '集群模式：命令按 Key 的 slot 自动路由，仅支持 db0 · Enter 执行 · ↑/↓ 切换历史'
+    : 'Enter 执行 · ↑/↓ 切换历史 · FLUSHALL/FLUSHDB 需二次确认'
+)
 
 const entries = ref<ConsoleEntry[]>([])
 const running = ref(false)
@@ -163,11 +173,11 @@ async function run(text: string): Promise<void> {
   const started = performance.now()
   try {
     const res = await unwrap(
-      window.api.execCommand({ connectionId: props.connectionId, db: props.db, command: text })
+      window.api.execCommand({ connectionId: props.connectionId, db: isCluster.value ? 0 : props.db, command: text })
     )
     entry.output = formatRedisReply(res)
 
-    // 控制台执行 SELECT 后同步顶部 DB 显示
+    // 控制台执行 SELECT 后同步顶部 DB 显示（集群不支持 SELECT，不会走到这里）
     const parts = text.trim().split(/\s+/)
     if (parts[0]?.toUpperCase() === 'SELECT' && parts[1]) {
       const n = Number(parts[1])
@@ -207,8 +217,9 @@ function copyOutput(entry: ConsoleEntry): void {
 <template>
   <div class="command-console">
     <div class="console-toolbar">
-      <n-tag size="small" type="success" :bordered="false">db{{ db }}</n-tag>
-      <span class="meta">Enter 执行 · ↑/↓ 切换历史 · FLUSHALL/FLUSHDB 需二次确认</span>
+      <n-tag v-if="isCluster" size="small" type="info" :bordered="false">集群</n-tag>
+      <n-tag size="small" type="success" :bordered="false">{{ scopeLabel }}</n-tag>
+      <span class="meta">{{ hintText }}</span>
       <div class="spacer" />
       <n-button size="tiny" quaternary @click="clearHistory">清空历史</n-button>
       <n-button size="tiny" quaternary @click="entries = []">清空输出</n-button>
@@ -218,11 +229,15 @@ function copyOutput(entry: ConsoleEntry): void {
       <n-empty
         v-if="!entries.length"
         size="small"
-        description="输入命令并回车执行，例如：PING、INFO、SCAN 0 MATCH user:* COUNT 100"
+        :description="
+          isCluster
+            ? '输入命令并回车执行，例如：PING、CLUSTER INFO、SCAN 0 COUNT 100（SCAN 只在单个节点上执行）'
+            : '输入命令并回车执行，例如：PING、INFO、SCAN 0 MATCH user:* COUNT 100'
+        "
       />
       <div v-for="entry in entries" :key="entry.id" class="console-entry">
         <div class="entry-cmd">
-          <span class="prompt">db{{ db }} &gt;</span>
+          <span class="prompt">{{ scopeLabel }} &gt;</span>
           {{ entry.command }}
           <span class="duration">{{ entry.pending ? '执行中…' : `${entry.duration}ms` }}</span>
         </div>
@@ -236,7 +251,7 @@ function copyOutput(entry: ConsoleEntry): void {
     </div>
 
     <div class="console-input">
-      <span class="prompt">db{{ db }} &gt;</span>
+      <span class="prompt">{{ scopeLabel }} &gt;</span>
       <div ref="cmHost" class="console-cm"></div>
     </div>
   </div>
