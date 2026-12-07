@@ -1,6 +1,6 @@
 # RedisViewer
 
-跨平台 Redis 可视化管理客户端（Windows / macOS / Linux）。基于《RedisViewer-技术方案.md》v1.0 生成。
+跨平台 Redis 可视化管理客户端（Windows / macOS / Linux）。
 
 **技术栈**：Vue3 + TypeScript + Naive UI + Electron-Vite + ioredis + CodeMirror + electron-store
 

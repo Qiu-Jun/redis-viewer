@@ -1,6 +1,6 @@
 {
   "name": "redis-viewer",
-  "version": "0.1.1",
+  "version": "1.0.1",
   "description": "跨平台 Redis 可视化管理客户端（Vue3 + Naive UI + Electron-Vite + ioredis）",
   "main": "./out/main/index.js",
   "author": "redis-viewer",
